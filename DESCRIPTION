@@ -1,6 +1,6 @@
 Encoding: UTF-8
 Package: OpenMx
-Date: 2025-10-17
+Date: 2026-02-27
 Title: Extended Structural Equation Modelling
 Authors@R: c(person(c("Steven", "M."), "Boker", role="aut"),
     person(c("Michael", "C."), "Neale", role="aut"), person(c("Hermine", "H."),
@@ -56,7 +56,7 @@ Imports: digest, MASS, Matrix (>= 1.2-16), methods, Rcpp, RcppParallel,
         parallel, lifecycle
 Depends: R (>= 3.5.0)
 Suggests: mvtnorm, numDeriv, roxygen2 (>= 6.1), rpf (>= 0.45),
-        snowfall, lme4, covr, testthat, umx, ifaTools, knitr, markdown,
+        snowfall, lme4, covr, testthat, ifaTools, knitr, markdown,
         rmarkdown, reshape2, ggplot2
 VignetteBuilder: knitr
 LazyLoad: yes
@@ -97,10 +97,10 @@ Collate: '0ClassUnion.R' 'cache.R' 'MxBaseNamed.R' 'MxData.R'
         'MxPenalty.R' 'MxMMI.R' 'omxReadGRMBin.R' 'MxPredict.R' 'zzz.R'
 RdMacros: lifecycle
 Biarch: true
-Version: 2.22.10
-RoxygenNote: 7.3.2
+Version: 2.22.11
+RoxygenNote: 7.3.3
 NeedsCompilation: yes
-Packaged: 2025-10-17 16:27:10 UTC; rmk
+Packaged: 2026-03-06 14:21:40 UTC; rmk
 Author: Steven M. Boker [aut],
   Michael C. Neale [aut],
   Hermine H. Maes [aut],
@@ -142,4 +142,4 @@ Author: Steven M. Boker [aut],
   Jitse Niesen [cph]
 Maintainer: Robert M. Kirkpatrick <rkirkpatrick2@vcu.edu>
 Repository: CRAN
-Date/Publication: 2025-11-07 16:00:02 UTC
+Date/Publication: 2026-03-08 06:10:55 UTC

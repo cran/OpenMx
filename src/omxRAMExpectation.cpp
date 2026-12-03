@@ -1055,7 +1055,7 @@ namespace RelationalRAMExpectation {
 		}
 
 		class addr a1;
-		class addrSetup as1;
+		struct addrSetup as1;
 		as1.clumped = false;
 		a1.ig = 0;
 		as1.parent1 = NA_INTEGER;
@@ -2463,7 +2463,7 @@ namespace RelationalRAMExpectation {
 				Rf_setAttrib(m1, R_NamesSymbol, obsNameVec);
 				out.add("mean", m1);
 			}
-			if (fullCov.nonZeros()) {
+			if (fullCov.size()) {
 				out.add("covariance", Rcpp::wrap(fullCov));
 			}
 			SEXP fmean = Rcpp::wrap(fullMean);

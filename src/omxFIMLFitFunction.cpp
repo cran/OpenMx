@@ -189,7 +189,12 @@ bool condOrdByRow::eval() //<--This is what gets called when all manifest variab
 		}
 
 		if (rowContinuous) {
-			if (!rowOrdinal && (!parent->continuousMissingSame[row] || firstRow)) {
+			// missingSame, not continuousMissingSame. An ordinal-missing row can
+			// share the continuous pattern with the previous ordinal-observed row,
+			// whose contMean is conditional on that ordinal. missingSame is true
+			// only when the previous row was also ordinal-missing, so contMean
+			// is already the marginal:
+			if (!rowOrdinal && (!parent->missingSame[row] || firstRow)) {
 				op.wantOrdinal = false;
 				subsetNormalDist(jointMeans, jointCov, op, rowContinuous, contMean, contCov);
 				INCR_COUNTER(invert);
@@ -1190,17 +1195,47 @@ void omxFIMLFitFunction::compute2(int want, FitContext *fc)
 	int numFree = fc->getNumFree();
 
 	if (!builtCache) {
-    if (!fc->isClone()) {
+		if (fc->getParent()) {
+			omxMatrix *pfitMat = fc->getParentState()->getMatrixFromIndex(off->matrix);
+			if (pfitMat) {
+				auto *pff = (omxFIMLFitFunction*) pfitMat->fitFunction;
+				if (pff && pff->builtCache) {
+					ofiml->indexVector = pff->indexVector;
+					ofiml->rowMult = pff->rowMult;
+					ofiml->sameAsPrevious = pff->sameAsPrevious;
+					ofiml->ordinalMissingSame = pff->ordinalMissingSame;
+					ofiml->continuousMissingSame = pff->continuousMissingSame;
+					ofiml->missingSameOrdinalSame = pff->missingSameOrdinalSame;
+					ofiml->missingSameContinuousSame = pff->missingSameContinuousSame;
+					ofiml->continuousSame = pff->continuousSame;
+					ofiml->missingSame = pff->missingSame;
+					ofiml->ordinalSame = pff->ordinalSame;
+					ofiml->useSufficientSets = pff->useSufficientSets;
+					ofiml->sufficientSets = pff->sufficientSets;
+					ofiml->jointStrat = pff->jointStrat;
+					ofiml->numOrdinal = pff->numOrdinal;
+					ofiml->numContinuous = pff->numContinuous;
+					ofiml->isOrdinal = pff->isOrdinal;
+				}
+			}
+		}
+
+		if (!fc->isClone()) {
 			if (!indexVector.size()) sortData(off);
 			openmpUser = rowwiseParallel && fc->permitParallel;
-      diagParallel(OMX_DEBUG, "%s: openmpUser = %d", name(), openmpUser);
-    } else {
+			diagParallel(OMX_DEBUG, "%s: openmpUser = %d", name(), openmpUser);
+		} else {
 			omxMatrix *pfitMat = fc->getParentState()->getMatrixFromIndex(off->matrix);
-      auto *pff = (omxFIMLFitFunction*) pfitMat->fitFunction;
-      if (!pff->openmpUser) OOPS;
-      parent = pff;
-      elapsed.resize(ELAPSED_HISTORY_SIZE);
-      curElapsed = NA_INTEGER;
+			auto *pff = (omxFIMLFitFunction*) pfitMat->fitFunction;
+			if (pff->openmpUser) {
+				parent = pff;
+				ofiml->sufficientSets = pff->sufficientSets;
+				ofiml->useSufficientSets = pff->useSufficientSets;
+				elapsed.resize(ELAPSED_HISTORY_SIZE);
+				curElapsed = NA_INTEGER;
+			} else {
+				if (!indexVector.size()) sortData(off);
+			}
 		}
 		builtCache = true;
 	}

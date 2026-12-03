@@ -107,6 +107,7 @@ Useful links:
 
 Authors:
 \itemize{
+  \item Robert M. Kirkpatrick \email{rkirkpatrick2@vcu.edu}
   \item Steven M. Boker
   \item Michael C. Neale
   \item Hermine H. Maes
@@ -133,6 +134,9 @@ Other contributors:
   \item Charles Driver \email{driver@mpib-berlin.mpg.de} [contributor]
   \item Jannik H. Orzek \email{jannik.orzek@mailbox.org} [contributor]
   \item Don van den Bergh \email{d.vandenbergh@uva.nl} [contributor]
+  \item Mike W.-L. Cheung \email{mikewlcheung@nus.edu.sg} [contributor]
+  \item Kristen Kelly [contributor]
+  \item Davood Tofighi \email{dtofighi@gmail.com} [contributor]
   \item Massachusetts Institute of Technology [copyright holder]
   \item S. G. Johnson [copyright holder]
   \item Association for Computing Machinery [copyright holder]

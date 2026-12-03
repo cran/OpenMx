@@ -251,6 +251,18 @@ struct allFiniteHelper {
 		if (i <= j) finite &= std::isfinite(value);
 	};
 };
+namespace Eigen {
+namespace internal {
+template <>
+struct functor_traits<allFiniteHelper> {
+  enum {
+    Cost = 1,
+    PacketAccess = false,
+    LinearAccess = false
+  };
+};
+}
+}
 
 static void InvertSymmetricNR(Eigen::MatrixXd &hess, Eigen::MatrixXd &ihess)
 {
@@ -1052,6 +1064,9 @@ void FitContext::ensureParamWithinBox(bool nudge)
 	for (size_t px = 0; px < varGroup->vars.size(); ++px) {
 		omxFreeVar *fv = varGroup->vars[px];
 		if (nudge && !profiledOutZ[px] && est[px] == 0.0) {
+			if(OMX_DEBUG){
+				mxLog("Nudging!");
+			}
 			est[px] += 0.1;
 		}
 		if (fv->lbound > est[px]) {
@@ -1200,7 +1215,7 @@ struct ParallelInvalidator : StateInvalidator {
   virtual void doMatrix() override {}
 };
 
-void FitContext::createChildren(omxMatrix *alg, bool u_permitParallel)
+void FitContext::createChildren(omxMatrix *alg, bool u_permitParallel, bool isTeam)
 {
 	if (childList.size()) {
 		diagParallel(OMX_DEBUG, "FitContext::createChildren: ignored, childList already populated");
@@ -1222,9 +1237,15 @@ void FitContext::createChildren(omxMatrix *alg, bool u_permitParallel)
   permitParallel = u_permitParallel;
   if (alg) omxAlgebraPreeval(alg, this);
 
-	if (Global->numThreads <= 1)  return;
+	if (Global->numThreads <= 1){
+		if(OMX_DEBUG){mxLog("Global->numThreads <= 1");}
+		return;
+	}
 
-  createChildren1();
+	// Nested contexts share state: refresh caches above, but never spawn grandchild teams.
+	if (parent) return;
+
+  createChildren1(isTeam);
 
   if (alg) {
     for (auto kid : childList) omxAlgebraPreeval(alg, kid);
@@ -1234,7 +1255,7 @@ void FitContext::createChildren(omxMatrix *alg, bool u_permitParallel)
   }
 }
 
-void FitContext::createChildren1()
+void FitContext::createChildren1(bool isTeam)
 {
 	for(size_t j = 0; j < state->expectationList.size(); j++) {
 		if (!state->expectationList[j]->canDuplicate) {
@@ -1267,7 +1288,7 @@ void FitContext::createChildren1()
 
 	for(int ii = 0; ii < numThreads; ii++) {
 		FitContext *kid = new FitContext(this, varGroup);
-		kid->state = new omxState(state, openmpUser);
+		kid->state = new omxState(state, isTeam && openmpUser);
 		kid->state->initialRecalc(kid);
     kid->calcNumFree();
 		childList.push_back(kid);
@@ -1342,7 +1363,11 @@ void CIobjective::checkSolution(FitContext *fc)
 {
 	if (fc->getInform() > INFORM_UNCONVERGED_OPTIMUM) return;
 
-	if (getDiag() != DIAG_SUCCESS) {
+	Diagnostic d = getDiag();
+	if(OMX_DEBUG){
+		mxLog("CIobjective::checkSolution %p (%s) calling getDiag: returned %d", (void*)this, CI->name.c_str(), (int)d);
+	}
+	if (d != DIAG_SUCCESS) {
 		fc->setInform(INFORM_NONLINEAR_CONSTRAINTS_INFEASIBLE);
 	}
 }
@@ -1647,7 +1672,7 @@ struct LeaveComputeWithVarGroup {
 	ComputeInform origInform;
 	const char *name;
 
-	LeaveComputeWithVarGroup(FitContext *u_fc, struct omxCompute *compute) : fc(u_fc), name(compute->name) {
+	LeaveComputeWithVarGroup(FitContext *u_fc, class omxCompute *compute) : fc(u_fc), name(compute->name) {
 		origInform = fc->getInform();
 		toResetInform = compute->accumulateInform();
 		if (toResetInform) fc->setInform(INFORM_UNINITIALIZED);
@@ -1844,6 +1869,9 @@ class ComputeStandardError : public omxCompute {
 	int df;
 	double x2m, x2mv;
 	double madj, mvadj, dstar;
+
+ public:
+	ComputeStandardError() : fitMat(nullptr), wlsStats(false), x2(0.0), df(0), x2m(0.0), x2mv(0.0), madj(1.0), mvadj(1.0), dstar(0.0) {}
 
 	struct visitEx {
 		ComputeStandardError &top;
@@ -2194,7 +2222,7 @@ void ComputePenaltySearch::initFromFrontend(omxState *globalState, SEXP rObj)
   verbose = Rf_asInteger(obj.slot("verbose"));
   IntegerVector ffv = obj.slot("fitfunction");
   if (ffv.size() != 1) mxThrow("%s: can add the regularization penalty to "
-                               "exactly one fit function (not %d of them)", ffv.size());
+                               "exactly one fit function (not %d of them)", name, ffv.size());
 	for (int wx=0; wx < ffv.size(); ++wx) {
     omxMatrix *mat = globalState->algebraList[ ffv[wx] ];
     if (!mat->isFitFunction()) mxThrow("%s: %s is not a fit function", name, mat->name());
@@ -2266,26 +2294,47 @@ void ComputePenaltySearch::computeImpl(FitContext *fc)
     int observedStats = 0;
     fitfunction[0]->fitFunction->traverse([&observedStats](omxMatrix *f1){
       auto ff = f1->fitFunction;
-      if (ff->expectation) observedStats += ff->expectation->numObservedStats();
+      if (ff && ff->expectation) observedStats += ff->expectation->numObservedStats();
     });
     int DF = observedStats - EP;
 
-    // how to extend support to multiple groups? TODO
-    auto ex = fitfunction[0]->fitFunction->expectation;
-    if (!ex) mxThrow("%s: fitfunction '%s' does not have an expectation", fitfunction[0]->name());
-    int np = ex->numManifestVars();
-    int nfac = ex->numLatentVars();
-    if (nfac < 1) nfac = 1;
+    int np = 0;
+    int nfac = 0;
+    double N = 0;
+    bool anyRaw = false;
+
+    fitfunction[0]->fitFunction->traverse([&](omxMatrix *f1){
+      auto ff = f1->fitFunction;
+      if (ff) {
+        auto ex = ff->expectation;
+        if (ex) {
+          if (!ex->data) {
+            mxThrow("%s: expectation '%s' has no associated data", name, ex->name);
+          }
+          np += ex->numManifestVars();
+          int nf = ex->numLatentVars();
+          if (nf < 1) nf = 1;
+          nfac += nf;
+          N += omxDataNumObs(ex->data);
+          if (strEQ(ex->data->getType(), "raw")) {
+            anyRaw = true;
+          }
+        }
+      }
+    });
+
+    if (np == 0) {
+      mxThrow("%s: fitfunction '%s' does not have any expectations in its submodels", name, fitfunction[0]->name());
+    }
+
     double cvDF = ((np*np+1)/2. + np - EP)/DF;
-    if (!ex->data) mxThrow("%s: expectation '%s' has no associated data", ex->name);
     if (fitfunction[0]->fitFunction->units != FIT_UNITS_MINUS2LL) {
       mxThrow("%s: fit function '%s' must be -2ll units (not %s)",
               name, fitfunction[0]->name(), fitUnitsToName(fitfunction[0]->fitFunction->units));
     }
     double ll = fitfunction[0]->data[0];
-    double N = omxDataNumObs(ex->data);
     double EBIC;
-    if (strEQ(ex->data->getType(), "raw")) {
+    if (anyRaw) {
       EBIC = ll * cvDF + (log(N) * EP + 2*EP * ebicGamma * log(np+nfac));
     } else {
       EBIC = ll +         log(N) * EP + 2*EP * ebicGamma * log(np+nfac);
@@ -3777,6 +3826,15 @@ void ComputeStandardError::computeImpl(FitContext *fc)
 	      fc->fitUnits == FIT_UNITS_SQUARED_RESIDUAL_CHISQ)) return;
 	if (!fitMat) return;
 
+	wlsStats = false;
+	x2 = 0.0;
+	df = 0;
+	x2m = 0.0;
+	x2mv = 0.0;
+	madj = 1.0;
+	mvadj = 1.0;
+	dstar = 0.0;
+
 	exList.clear();
 	std::function<void(omxMatrix*)> ve = visitEx(this);
 	fitMat->fitFunction->traverse(ve);
@@ -3865,7 +3923,15 @@ void ComputeStandardError::computeImpl(FitContext *fc)
 	}
 
 	Eigen::MatrixXd dvd = sense.result.transpose() * Vmat * sense.result;
-	if (InvertSymmetricIndef(dvd, 'L') > 0) return;
+	if (InvertSymmetricIndef(dvd, 'L') != 0) {
+		madj = 1.0;
+		mvadj = 1.0;
+		x2m = x2;
+		x2mv = x2;
+		dstar = df;
+		wlsStats = true;
+		return;
+	}
 
 	fc->vcov = dvd.selfadjointView<Eigen::Lower>() * sense.result.transpose() *
 		Vmat * Wmat * Vmat * sense.result * dvd.selfadjointView<Eigen::Lower>();

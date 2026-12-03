@@ -61,8 +61,8 @@ modelSaved$expCov
 The OpenMx User's guide can be found at \url{https://openmx.ssri.psu.edu/documentation}
 }
 \seealso{
-Other model state: 
-\code{\link{mxComputeCheckpoint}()},
-\code{\link{mxRestore}()}
+Other model state:
+\code{\link[=mxComputeCheckpoint]{mxComputeCheckpoint()}},
+\code{\link[=mxRestore]{mxRestore()}}
 }
 \concept{model state}

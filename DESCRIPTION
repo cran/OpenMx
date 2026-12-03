@@ -1,6 +1,6 @@
 Encoding: UTF-8
 Package: OpenMx
-Date: 2026-02-27
+Date: 2026-12-02
 Title: Extended Structural Equation Modelling
 Authors@R: c(person(c("Steven", "M."), "Boker", role="aut"),
     person(c("Michael", "C."), "Neale", role="aut"), person(c("Hermine", "H."),
@@ -19,6 +19,9 @@ Authors@R: c(person(c("Steven", "M."), "Boker", role="aut"),
     person(c("Charles"), "Driver", email="driver@mpib-berlin.mpg.de", role="ctb"),
     person(c("Jannik", "H."), "Orzek", email="jannik.orzek@mailbox.org", role="ctb"),
     person(c("Don"), "van den Bergh", email="d.vandenbergh@uva.nl", role="ctb"),
+    person(c("Mike", "W.-L."), "Cheung", email="mikewlcheung@nus.edu.sg", role="ctb"),
+    person("Kristen", "Kelly", role="ctb"),
+    person("Davood", "Tofighi", email="dtofighi@gmail.com", role="ctb"),
     person("Massachusetts Institute of Technology", role="cph"),
     person("S. G.", "Johnson", role="cph"),
     person("Association for Computing Machinery", role="cph"),
@@ -97,10 +100,10 @@ Collate: '0ClassUnion.R' 'cache.R' 'MxBaseNamed.R' 'MxData.R'
         'MxPenalty.R' 'MxMMI.R' 'omxReadGRMBin.R' 'MxPredict.R' 'zzz.R'
 RdMacros: lifecycle
 Biarch: true
-Version: 2.22.11
-RoxygenNote: 7.3.3
+Version: 2.23.3
+Config/roxygen2/version: 8.1.2
 NeedsCompilation: yes
-Packaged: 2026-03-06 14:21:40 UTC; rmk
+Packaged: 2026-12-02 19:30:53 UTC; rmk
 Author: Steven M. Boker [aut],
   Michael C. Neale [aut],
   Hermine H. Maes [aut],
@@ -124,6 +127,9 @@ Author: Steven M. Boker [aut],
   Charles Driver [ctb],
   Jannik H. Orzek [ctb],
   Don van den Bergh [ctb],
+  Mike W.-L. Cheung [ctb],
+  Kristen Kelly [ctb],
+  Davood Tofighi [ctb],
   Massachusetts Institute of Technology [cph],
   S. G. Johnson [cph],
   Association for Computing Machinery [cph],
@@ -142,4 +148,4 @@ Author: Steven M. Boker [aut],
   Jitse Niesen [cph]
 Maintainer: Robert M. Kirkpatrick <rkirkpatrick2@vcu.edu>
 Repository: CRAN
-Date/Publication: 2026-03-08 06:10:55 UTC
+Date/Publication: 2026-12-03 20:20:08 UTC

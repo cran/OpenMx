@@ -93,8 +93,8 @@ m1 <- mxRun(mxModel(m1, plan)) # see the file 'result.log'
 \code{\link{mxComputeLoadData}}, \code{\link{mxComputeLoadMatrix}},
 \code{\link{mxComputeLoadContext}}, \code{\link{mxComputeLoop}}
 
-Other model state: 
-\code{\link{mxRestore}()},
-\code{\link{mxSave}()}
+Other model state:
+\code{\link[=mxRestore]{mxRestore()}},
+\code{\link[=mxSave]{mxSave()}}
 }
 \concept{model state}

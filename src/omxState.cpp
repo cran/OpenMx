@@ -250,6 +250,10 @@ omxGlobal::omxGlobal()
 	lastIndexDone=0;
 	lastIndexDoneTime=0;
   NPSOL_HACK = 0;
+  currentlyDoingParallelConfidenceIntervals = false;
+  currentlySettingUpConfIntComputePlan = false;
+  isNPSOLInConfIntComputePlan = false;
+  effectiveNumEqualityMxConstraints = NA_INTEGER;
 
   gradientAlgo = GradientAlgorithm_Auto;
   gradientIter = 1;
@@ -776,6 +780,7 @@ void omxGlobal::reportProgress(const char *context, FitContext *fc)
 
 bool omxGlobal::interrupted()
 {
+	if (omp_in_parallel()) return false;
 	if (omp_get_thread_num() != 0 && omp_get_num_threads() != 1) {
 		mxLog("omxGlobal::interrupted called from thread %d/%d (report this bug to developers)",
 		      omp_get_thread_num(), omp_get_num_threads());
@@ -794,6 +799,7 @@ bool omxGlobal::interrupted()
 
 void omxGlobal::reportProgress1(const char *context, std::string detail)
 {
+	if (omp_in_parallel()) return;
 	if (omp_get_thread_num() != 0 && omp_get_num_threads() != 1) {
 		mxLog("omxGlobal::reportProgress(%s,%s) called from thread %d/%d (report this bug to developers)",
 		      context, detail.c_str(), omp_get_thread_num(), omp_get_num_threads());
@@ -933,6 +939,9 @@ const char *omxGlobal::getBads()
 
 void omxGlobal::checkpointMessage(FitContext *fc, const char *fmt, ...)
 {
+	if (checkpointList.size() == 0) return;
+	if (omp_in_parallel()) return;
+
 	std::string str;
 	va_list ap;
         va_start(ap, fmt);
@@ -941,15 +950,24 @@ void omxGlobal::checkpointMessage(FitContext *fc, const char *fmt, ...)
 
 	if (OMX_DEBUG) mxLog("checkpointMessage: %s", str.c_str());
 
-	for(size_t i = 0; i < checkpointList.size(); i++) {
-		checkpointList[i]->message(fc, str.c_str());
+	#pragma omp critical(omxGlobal_checkpointMessage)
+	{
+		for(size_t i = 0; i < checkpointList.size(); i++) {
+			checkpointList[i]->message(fc, str.c_str());
+		}
 	}
 }
 
 void omxGlobal::checkpointPostfit(const char *callerName, FitContext *fc, bool force)
 {
-	for(size_t i = 0; i < checkpointList.size(); i++) {
-		checkpointList[i]->postfit(callerName, fc, force);
+	if (checkpointList.size() == 0) return;
+	if (omp_in_parallel()) return;
+
+	#pragma omp critical(omxGlobal_checkpointPostfit)
+	{
+		for(size_t i = 0; i < checkpointList.size(); i++) {
+			checkpointList[i]->postfit(callerName, fc, force);
+		}
 	}
 }
 
@@ -1024,8 +1042,12 @@ omxConstraint *UserConstraint::duplicate(omxState *dest) const
 	uc->opCode = opCode;
   uc->redundant = redundant;
   uc->size = size;
+  uc->origSize = origSize;
+  uc->strict = strict;
+  uc->seenActive = seenActive;
+  uc->initialJac = initialJac;
 	uc->pad = omxNewAlgebraFromOperatorAndArgs(10, args, 2, dest); // 10 = binary subtract
-	uc->jacobian = jacobian;
+	uc->jacobian = dest->lookupDuplicate(jacobian);
   uc->jacMap = jacMap;
   uc->verbose = verbose;
 	return uc;
@@ -1116,12 +1138,21 @@ void ConstraintVec::allocJacTool(FitContext *fc)
 // This is called once before the compute plan begins execution
 void ConstraintVec::markUselessConstraints(FitContext *fc)
 {
-  if (!count) return;
+  if(OMX_DEBUG){mxLog("count at start: %d", count);}
+  if (!count){
+  	Global->effectiveNumEqualityMxConstraints = 0;
+  	return;
+  }
 
   Eigen::ArrayXd constr(count);
   Eigen::ArrayXXd ej(count, fc->getNumFree());
   ej.setConstant(NA_REAL);
   eval(fc, constr.data(), ej.data());
+  
+  if(!Global->dropExtraneousMxConstraints){
+  	Global->effectiveNumEqualityMxConstraints = NA_INTEGER;
+  	return;
+  }
 
   //mxPrintMat("ej", ej);
   auto *state = fc->state;
@@ -1134,10 +1165,10 @@ void ConstraintVec::markUselessConstraints(FitContext *fc)
       if ((ej.row(cur+kk) == 0.0).all()) {
         con.redundant[kk] = true;
         count -= 1;
-        if (con.getVerbose()) {
-          mxLog("Ignoring constraint '%s[%d]' because it does not depend "
+        //if (con.getVerbose()) {
+        Rf_warning("Ignoring constraint '%s[%d]' because it does not depend "
                 "on any free parameters", con.name, 1+kk);
-        }
+        //}
       }
       if (d1 < cur+kk) ej.row(d1) = ej.row(cur+kk);
       if (!con.redundant[kk]) d1 += 1;
@@ -1146,7 +1177,10 @@ void ConstraintVec::markUselessConstraints(FitContext *fc)
     con.recalcSize();
   }
 
-  if (count <= 1) return;
+  if (count <= 1){
+  	Global->effectiveNumEqualityMxConstraints = count;
+  	return;
+  }
 
   // pad with dummy parameters so #constraints <= #param
   Eigen::MatrixXd tmp(std::max(count,ej.cols()), count);
@@ -1166,16 +1200,20 @@ void ConstraintVec::markUselessConstraints(FitContext *fc)
       int xx = perm[cur+dx];
       if (abs(qr(xx,xx)) < thr) {
         con.redundant[kk] = true;
-        if (con.getVerbose()) {
-          mxLog("Ignoring constraint '%s[%d]' because it is redundant (|%f| < %f)",
+      	count -= 1;
+        //if (con.getVerbose()) {
+        Rf_warning("Ignoring constraint '%s[%d]' because it is redundant (|%f| < %f)",
                 con.name, 1+kk, qr(xx,xx), thr);
-        }
+        //}
       }
       dx += 1;
     }
     cur += con.size;
     con.recalcSize();
   }
+  if(OMX_DEBUG){mxLog("count at end: %d", count);}
+  Global->effectiveNumEqualityMxConstraints = count;
+  return;
 }
 
 void ConstraintVec::eval(FitContext *fc, double *constrOut, double *jacOut)
